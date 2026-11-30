@@ -17,7 +17,7 @@ def gaussian(x, amp, cen, wid):
 
 
 class mageRedux:
-    def __init__(self, objid, folder, extractWindow, stdstar):
+    def __init__(self, objid,  stdstar,folder ='', extractWindow=[], combineMode=False):
         
         #Init  standard star #
         self.stdstarDict= {
@@ -36,13 +36,17 @@ class mageRedux:
             drawstyle='steps-mid'
         )
 
-    
-        self.objid = objid
-        self.folder = folder
+        if(combineMode):
+            self.objid = objid
+            self.folder = folder
 
-        self.files = glob.glob(self.folder + "*-0*sum.fits")
-        self.extractWindowMin = extractWindow['min']
-        self.extractWindowMax = extractWindow['max']
+        else:
+            self.objid = objid
+            self.folder = folder
+
+            self.files = glob.glob(self.folder + "*-0*sum.fits")
+            self.extractWindowMin = extractWindow['min']
+            self.extractWindowMax = extractWindow['max']
 
 
 
@@ -521,13 +525,14 @@ class mageRedux:
             scale_error = (1/std_invsens_interp) * (1/gaussian_filter(obj_flux, sigma=100))
             scale_error /= np.nanmean(scale_error) ## normalize 
 
-            plt.figure()
-            plt.plot(
-                obj_wave,
-                (np.exp(1/scale_error) - 1.72)**2
-            )
-            plt.show()
-            corrected_error = obj_error * std_invsens_interp * (np.exp(1/scale_error)-1.72)**2 ## This should scale the error where the edges have higher error
+            # plt.figure()
+            # plt.plot(
+            #     obj_wave,
+            #     (np.exp(1/scale_error) - 1.72)**2
+            # )
+            # plt.show()
+            # corrected_error = obj_error * std_invsens_interp * (np.exp(1/scale_error)-1.72)**2 ## This should scale the error where the edges have higher error
+            corrected_error = obj_error * std_invsens_interp * (1/scale_error)**2 ## This should scale the error where the edges have higher error
 
 
             if(plotting):
