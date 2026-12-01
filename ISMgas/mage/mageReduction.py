@@ -1,15 +1,15 @@
 import glob
-from scipy.interpolate import UnivariateSpline 
-from scipy.signal import medfilt
 from astropy.io import ascii, fits
 import matplotlib.pyplot as plt 
 import numpy as np
+from numpy import exp, pi, sqrt
+from scipy.ndimage import gaussian_filter
+from scipy.signal import correlate,medfilt
+from scipy.interpolate import UnivariateSpline 
 from lmfit import Model
 from ISMgas.visualization.fits import ScaleImage
 from ISMgas.SupportingFunctions import load_pickle, interpolateData, save_as_pickle,plotWithError
-from numpy import exp, pi, sqrt
-from scipy.ndimage import gaussian_filter
-from scipy.signal import correlate
+
 def gaussian(x, amp, cen, wid):
     """1-d gaussian: gaussian(x, amp, cen, wid)"""
     return (amp / (sqrt(2*pi) * wid)) * exp(-(x-cen)**2 / (2*wid**2))
@@ -20,11 +20,19 @@ class mageRedux:
     def __init__(self, objid,  stdstar,folder ='', extractWindow=[], combineMode=False):
         
         #Init  standard star #
-        self.stdstarDict= {
-            'ltt3864' : {'specFile': "standards/fltt3864.dat"} ## Insert others
+        # self.stdstarDict= {
+        #     'ltt3864' : {'specFile': "standards/fltt3864.dat"} ## Insert others
+        # }   
+        # self.stdstar = stdstar
+        # self.stdstarSpec = ascii.read(self.stdstarDict[self.stdstar]['specFile'], names=["wave", "FLAM16", "flux", "bins"])
+
+        self.stdstarDictHighRes= {
+            'ltt3864' : {'specFile': "nearby_supernova_project/LTT3864"} ## Insert others
         }   
         self.stdstar = stdstar
-        self.stdstarSpec = ascii.read(self.stdstarDict[self.stdstar]['specFile'], names=["wave", "FLAM16", "flux", "bins"])
+        self.stdstarSpec = ascii.read(self.stdstarDictHighRes[self.stdstar]['specFile'], names=["wave", "FLAM16", "bins"])
+
+
         #Smooth
         self.stdstarSpec['FLAM16'] = medfilt(self.stdstarSpec['FLAM16'], kernel_size=11)
         
@@ -48,10 +56,57 @@ class mageRedux:
             self.extractWindowMin = extractWindow['min']
             self.extractWindowMax = extractWindow['max']
 
+    def maskBadRegions(self,order,data,error,wave0):
+        if(order==14):
+            data = data[:,900:]
+            error = error[:,900:]
+            wave0 = wave0[900:] 
 
+        if(order==13):
+            data = data[:,400:]
+            error = error[:,400:]
+            wave0 = wave0[400:] 
+
+        if(order==12):
+            data = data[:,300:]
+            error = error[:,300:]
+            wave0 = wave0[300:]   
+
+        if(order==11):
+            data = data[:,250:]
+            error = error[:,250:]
+            wave0 = wave0[250:]   
+
+        if(order==10):
+            data = data[:,180:]
+            error = error[:,180:]
+            wave0 = wave0[180:]   
+
+        if(order==9):
+            data = data[:,180:]
+            error = error[:,180:]
+            wave0 = wave0[180:]   
+
+        if(order==8):
+            data = data[:,130:]
+            error = error[:,130:]
+            wave0 = wave0[130:]  
+
+        if(order==7):
+            data = data[:,70:]
+            error = error[:,70:]
+            wave0 = wave0[70:]   
+
+        if(order==0):
+            data = data[:,:800]
+            error = error[:,:800]
+            wave0 = wave0[:800]   
+
+            
+        return data,error,wave0 
 
     
-    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, clip_threshold=0.4, scaleError = 1, debug=False):
+    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, scaleError = 1, debug=False):
     
         extracted_spectra = {}
         objid = self.objid
@@ -61,11 +116,13 @@ class mageRedux:
         ## Define the trace ##
         for order,file in enumerate(sorted(self.files)):
             hdr0 = fits.getheader(file)
+
             data = fits.getdata(file)
             error = fits.getdata(file.replace("sum.fits", "sumsig.fits"))
-            
             wave0 = (np.arange(hdr0['NAXIS1']) - hdr0['CRPIX1'] + 1) * hdr0['CD1_1'] + hdr0['CRVAL1']
-    
+
+            data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
+
             if(debug):
                 plt.figure(figsize=(12,12))
                 ScaleImage(data).plot()
@@ -76,8 +133,12 @@ class mageRedux:
             data_mask = (data==0) ## This traces how the slit changes along the dispersion direction
             data_mask.astype(int)
             trace2D = data*0
-            
-            ## First pass at getting the offsets
+                
+            #######################################################
+            ### Step-1 : Do a box car extraction to get started ###
+            #######################################################
+
+
             offsets = []
             for idx in range(data.shape[1]):
                 offset = 0 
@@ -149,7 +210,6 @@ class mageRedux:
             extractWave = wave0
             extractSpec = np.nansum(data*trace2D, axis=0) 
             extractVariation = np.nanstd(data*trace2D, axis=0)
-            extractSNR = extractSpec/extractVariation ## SNR
   
             extractErr  = scaleError* np.sqrt(np.nansum((error**2)*trace2D, axis=0)) # in quadrature
 
@@ -185,12 +245,10 @@ class mageRedux:
                 f = interp1d(self.stdstarSpec['wave'], self.stdstarSpec['FLAM16'], fill_value='extrapolate')
                 interpolate_flux = f(fooWave)
 
-
-                
                 extractSpec = gaussian_filter(fooFlux, sigma=100)
 
                 ## Clip the sensitivity function at the edges 
-                threshold = clip_threshold # 20% of peak flux
+                threshold = clip_threshold # X% of peak flux
 
                 mask_thresh = extractSpec < threshold * np.nanmax(extractSpec)
 
@@ -198,20 +256,29 @@ class mageRedux:
                 extractSpec[mask_thresh] = np.nan
                 extractErr[mask_thresh] = np.nan
 
+                if(debug):
+                    plt.plot(
+                            extractWave,
+                            extractSpec,
+                            color='red',
+                            drawstyle='steps-mid'
+                        )
 
-                plt.plot(
-                        extractWave,
-                        extractSpec,
-                        color='red',
-                        drawstyle='steps-mid'
-                    )
+                if(fluxcalibrate):
+                    extracted_spectra[order]={
+                        'wave': extractWave,
+                        'flux': extractSpec, 
+                        'error':  extractErr,
+                        'sensitivity': interpolate_flux/extractSpec
+                    }
 
-                extracted_spectra[order]={
-                    'wave': extractWave,
-                    'flux': extractSpec, 
-                    'error':  extractErr,
-                    'sensitivity': 1/extractSpec
-                }
+                else:
+                    extracted_spectra[order]={
+                        'wave': extractWave,
+                        'flux': extractSpec, 
+                        'error':  extractErr,
+                        'sensitivity': 1/extractSpec
+                    }
             
             else:
                 
@@ -223,6 +290,10 @@ class mageRedux:
 
             plt.show()
 
+        ##############################################
+        ### Step-2 : Get spatial profile of target ###
+        ##############################################
+
         orders_for_profile = [5,6,7,8,9,10]
 
         plt.figure(figsize=(6,6))
@@ -232,6 +303,8 @@ class mageRedux:
                 hdr0 = fits.getheader(file)
                 data = fits.getdata(file)
                 error = fits.getdata(file.replace("sum.fits", "sumsig.fits"))
+
+                data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
                 trace2D = trace2D_DB[order]
 
                 spatial_profile = np.zeros((self.extractWindowMax+ self.extractWindowMin + 1 ,data.shape[1]))*np.nan
@@ -278,6 +351,11 @@ class mageRedux:
         plt.show()
 
 
+
+        ###########################################
+        ### Step-3: Optimal extraction of trace ###
+        ###########################################
+
         extracted_spectra = {}
         objid = self.objid
 
@@ -287,10 +365,14 @@ class mageRedux:
         for order,file in enumerate(sorted(self.files)):
             hdr0 = fits.getheader(file)
             data = fits.getdata(file)
-            data_traceextract = gaussian_filter(data, sigma=(0,4)) ## Smooth along the dispersion direction to reduce noise
             error = fits.getdata(file.replace("sum.fits", "sumsig.fits"))
-            
             wave0 = (np.arange(hdr0['NAXIS1']) - hdr0['CRPIX1'] + 1) * hdr0['CD1_1'] + hdr0['CRVAL1']
+
+            data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
+
+
+            data_traceextract = gaussian_filter(data, sigma=(0,4)) ## Smooth along the dispersion direction to reduce noise
+            
 
             data_mask = (data==0) ## This traces how the slit changes along the dispersion direction
             data_mask.astype(int)
@@ -452,13 +534,22 @@ class mageRedux:
                         color='red',
                         drawstyle='steps-mid'
                     )
+                
+                if(fluxcalibrate):
+                    extracted_spectra[order]={
+                        'wave': extractWave,
+                        'flux': extractSpec, 
+                        'error':  extractErr,
+                        'sensitivity': interpolate_flux/extractSpec
+                    }
 
-                extracted_spectra[order]={
-                    'wave': extractWave,
-                    'flux': extractSpec, 
-                    'error':  extractErr,
-                    'sensitivity': 1/extractSpec
-                }
+                else:
+                    extracted_spectra[order]={
+                        'wave': extractWave,
+                        'flux': extractSpec, 
+                        'error':  extractErr,
+                        'sensitivity': 1/extractSpec
+                    }
             
             else:
                 
@@ -473,7 +564,7 @@ class mageRedux:
         # Save the extracted spectra 
         save_as_pickle(extracted_spectra, objid + "_extracted.pkl")
     
-    def correctSensitivity(self, kernel_size_ang=50, plotting=True,zs=0, ylim=[0,None], sigma_threshold=1):
+    def correctSensitivity(self,plotting=True):
         """
         Given a object extracted and a standard star extracted pickle files, 
         flux calibrate the data.
@@ -493,7 +584,7 @@ class mageRedux:
                 std_inv_sensitivity = standard_spec[order]["sensitivity"]
                 plt.plot(std_wave, 1/std_inv_sensitivity)
 
-            plt.ylim([0,1000])
+            plt.ylim([0,None])
     
         for order in sorted(common_orders):
     
@@ -512,26 +603,16 @@ class mageRedux:
                 (obj_wave >= np.nanmin(std_wave)) &
                 (obj_wave <= np.nanmax(std_wave))
             )
-            # mask = ~np.isnan(std_wave)
             obj_wave = obj_wave[mask]
             obj_flux = obj_flux[mask]
             obj_error = obj_error[mask]
 
 
             std_invsens_interp = interpolateData(x=std_wave,y=std_inv_sensitivity,xnew=obj_wave)
-            # std_invsens_interp = medfilt(std_invsens_interp, kernel_size=101) ## Smooth out any artifacts
                         
             corrected_flux = obj_flux * std_invsens_interp
             scale_error = (1/std_invsens_interp) * (1/gaussian_filter(obj_flux, sigma=100))
             scale_error /= np.nanmean(scale_error) ## normalize 
-
-            # plt.figure()
-            # plt.plot(
-            #     obj_wave,
-            #     (np.exp(1/scale_error) - 1.72)**2
-            # )
-            # plt.show()
-            # corrected_error = obj_error * std_invsens_interp * (np.exp(1/scale_error)-1.72)**2 ## This should scale the error where the edges have higher error
             corrected_error = obj_error * std_invsens_interp * (1/scale_error)**2 ## This should scale the error where the edges have higher error
 
 
