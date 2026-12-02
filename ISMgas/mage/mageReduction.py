@@ -8,7 +8,7 @@ from scipy.signal import correlate,medfilt
 from scipy.interpolate import UnivariateSpline 
 from lmfit import Model
 from ISMgas.visualization.fits import ScaleImage
-from ISMgas.SupportingFunctions import load_pickle, interpolateData, save_as_pickle,plotWithError
+from ISMgas.SupportingFunctions import load_pickle, interpolateData, save_as_pickle,bin_ndarray
 
 def gaussian(x, amp, cen, wid):
     """1-d gaussian: gaussian(x, amp, cen, wid)"""
@@ -338,6 +338,7 @@ class mageRedux:
             label='final profile'
         )
         obj_spatial_profile = obj_spatial_profile - np.nanmin(obj_spatial_profile)
+        obj_spatial_profile[obj_spatial_profile<0] = 0
         plt.plot(
             obj_spatial_profile,
             color='black',
@@ -433,8 +434,13 @@ class mageRedux:
                     y_interp_roll = np.roll(y_interp, roll_offset)
 
                     ## Interpolate back to the original grid
-                    y_interp_back = interpolateData(x=xnew, y=y_interp_roll, xnew=x)
-
+                    # y_interp_back = interpolateData(x=xnew, y=y_interp_roll, xnew=x)
+           
+                    ## Integrate over each original pixel
+                    y_interp_back = np.array([
+                        np.sum(y_interp_roll[i*scale_factor:(i+1)*scale_factor]) / scale_factor
+                        for i in range(len(x))
+                    ])
                     trace2D[
                         round(offsets_fit[idx]) - self.extractWindowMin: 
                         round(offsets_fit[idx]) + self.extractWindowMax+1,
