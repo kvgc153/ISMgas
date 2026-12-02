@@ -339,6 +339,7 @@ class mageRedux:
         )
         obj_spatial_profile = obj_spatial_profile - np.nanmin(obj_spatial_profile)
         obj_spatial_profile[obj_spatial_profile<0] = 0
+        obj_spatial_profile /= np.nanmax(obj_spatial_profile) ## renormalize
         plt.plot(
             obj_spatial_profile,
             color='black',
