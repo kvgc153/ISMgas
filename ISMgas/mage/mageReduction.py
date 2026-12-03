@@ -34,7 +34,7 @@ class mageRedux:
 
 
         #Smooth
-        self.stdstarSpec['FLAM16'] = medfilt(self.stdstarSpec['FLAM16'], kernel_size=11)
+        self.stdstarSpec['FLAM16'] = medfilt(self.stdstarSpec['FLAM16'], kernel_size=51)
         
 
         plt.plot(
@@ -622,6 +622,12 @@ class mageRedux:
             scale_error /= np.nanmean(scale_error) ## normalize 
             corrected_error = obj_error * std_invsens_interp * (1/scale_error)**2 ## This should scale the error where the edges have higher error
 
+            ## Correct for any large scale variation -- this might arise for faint sources where the flux drops much faster
+            ## Or targets observed with differerent airmasses or slit losses. We will not try to account for all of those 
+            ## Instead this approach aims to account for all of that.
+            obj_flux_smooth = gaussian_filter(corrected_flux, sigma=100)
+            obj_flux_smooth /= np.nanmedian(corrected_flux)
+            corrected_flux /= obj_flux_smooth
 
             if(plotting):
                 plt.figure(figsize=(12,7))
