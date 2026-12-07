@@ -718,8 +718,8 @@ class mageRedux:
             ## Instead this approach aims to account for all of that.
             obj_flux_smooth = gaussian_filter(corrected_flux, sigma=100)
 
-            start = np.nanmedian(obj_flux_smooth[:50])
-            end   = np.nanmedian(obj_flux_smooth[-50:])
+            start = np.nanmedian(obj_flux_smooth[:30])
+            end   = np.nanmedian(obj_flux_smooth[-30:])
             wavstart = obj_wave[0]
             wavend = obj_wave[-1]
             # Calculate slope and bias
@@ -767,8 +767,23 @@ class mageRedux:
 
         # Save 
         save_as_pickle(corrected_spec, self.objid + "_extracted_sc.pkl")
-            
-        
+        if(plotting):
+            # Plot for user 
+            ylim_max = []
+            foo=load_pickle(self.objid + "_extracted_sc.pkl")
+            plt.figure(figsize=(15,5))
+            for key in foo.keys():
+                plt.plot(
+                    foo[key]['wave'],
+                    medfilt(foo[key]['flux'],kernel_size=5),
+                )
+                if(int(key)>3):
+                    ylim_max.append(np.nanmax(medfilt(foo[key]['flux'],kernel_size=5)))
+            plt.ylim([0,np.nanmedian(np.asarray(ylim_max))])
+            plt.xlim([3500,9000])
+            plt.tight_layout()
+            plt.savefig(self.objid+"_allorders.png")
+            plt.show()
         
     def combine_echelle_orders(self,
                             wave_grid=None,
