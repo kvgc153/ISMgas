@@ -105,13 +105,62 @@ class mageRedux:
             
         return data,error,wave0 
 
-    
+    def objPosDefinition(self):
+        ORDER = []
+        OBJPOS = []
+        ## Define the trace ##
+        for order,file in enumerate(sorted(self.files)):
+            hdr0 = fits.getheader(file)
+           
+            ORDER.append(order)
+            OBJPOS.append( hdr0['OBJPOS'])
+        OBJPOS=np.asarray(OBJPOS)
+        plt.figure(figsize=(4,4),dpi=150)
+        plt.scatter(
+            ORDER,
+            OBJPOS,
+            color='black'
+        )
+        plt.xlabel("Order")
+        plt.ylabel("OBJPOS - OBJPOS[0]")
+        plt.title("order v/s OBJPOS")
+
+        ## Fit a straight line 
+        def linear(x, m, b):
+            return m*x + b
+
+        x = np.asarray(ORDER)   
+        y = OBJPOS 
+        model = Model(linear)
+        params = model.make_params(m=1, b=0)
+        result = model.fit(y, params, x=x)
+
+        slope = result.params['m'].value
+        intercept = result.params['b'].value
+
+        print(f"Slope = {slope:.4f}")
+        print(f"Intercept = {intercept:.4f}")
+
+        # Plot data and fit
+
+        plt.plot(
+            x,
+            linear(x, result.params['m'].value, result.params['b'].value ),
+            color='red'
+        )
+        plt.show()
+
+
     def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, scaleError = 1, debug=False):
     
         extracted_spectra = {}
         objid = self.objid
 
         trace2D_DB = {}
+        if(standardstar):
+            self.objPosDefinition()
+
+
 
         ## Define the trace ##
         for order,file in enumerate(sorted(self.files)):
@@ -383,23 +432,63 @@ class mageRedux:
             ## First pass at getting the offsets
             offsets = []
             idxs = []
-            for idx in range(data.shape[1]):
-                ## Cross correlate the spatial profile with the data to get the offset
-                data_traceextract[:4,:] = np.nan ## Avoid edge effects from the cross correlation
-                data_traceextract[-4:,:] = np.nan
-                foo = correlate(data_traceextract[:,idx], obj_spatial_profile, mode='same')
-                offset = np.nanargmax(foo)
-                offsets.append(offset)
-                idxs.append(idx)
+            # for idx in range(data.shape[1]):
+            #     ## Cross correlate the spatial profile with the data to get the offset
+            #     data_traceextract[:4,:] = np.nan ## Avoid edge effects from the cross correlation
+            #     data_traceextract[-4:,:] = np.nan
+            #     foo = correlate(data_traceextract[:,idx], obj_spatial_profile, mode='same')
+            #     offset = np.nanargmax(foo)
+            #     offsets.append(offset)
+            #     idxs.append(idx)
                 
+            for idx in range(data.shape[1]):
+                offset = 0 
+            
+                dataTop = data_mask[:round(hdr0['OBJPOS']), idx] 
+                dataBottom = data_mask[round(hdr0['OBJPOS']):, idx]
+        
+                offsetTop = np.nansum(dataTop,axis=0) ## in pixels
+                offsetBottom = np.nansum(dataBottom,axis=0) ## in pixels
+    
+                offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
+                idxs.append(idx)
 
+            idxs = np.asarray(idxs)
+            offsets = np.asarray(offsets)
        
             # Use a cubic fit to get a functional form for the offsets
             deg = 3  # cubic fit
             
             # polynomial fit
-            coeffs = np.polyfit(idxs, offsets, deg)
-            poly = np.poly1d(coeffs)
+            best_error = np.inf
+            best_poly = None
+            best_coeffs = None
+
+            n_iterations = 100
+
+            for _ in range(n_iterations):
+
+                # Randomly select a subset of points
+                sample_idx = np.random.choice(len(idxs), size=int(0.8 * len(idxs)), replace=False)
+
+                # Polynomial fit
+                coeffs = np.polyfit(idxs[sample_idx], offsets[sample_idx], deg)
+                poly = np.poly1d(coeffs)
+
+                # Calculate error on all points
+                residuals = offsets - poly(idxs)
+                errorFoo = np.sum(residuals**2)
+
+                # Keep the best fit
+                if errorFoo < best_error:
+                    best_error = errorFoo
+                    best_coeffs = coeffs
+                    best_poly = poly
+
+            # Best polynomial
+            poly = best_poly
+            coeffs = best_coeffs
+
 
             idxs = list(range(data.shape[1]))
     
@@ -462,17 +551,18 @@ class mageRedux:
             if(plotting):
 
                 plt.figure(figsize=(12,12))
-                plt.subplot(4,1,2)
-                ScaleImage(data).plot()
-                plt.gca().set_aspect(aspect=12)
-                
-                plt.tight_layout()
 
                 plt.subplot(4,1,1)
                 ScaleImage(data).plot()
                 plt.imshow(trace2D, origin='lower', cmap = 'rainbow', alpha = 0.3)       
                 plt.gca().set_aspect(aspect=12)
 
+                plt.tight_layout()
+
+                plt.subplot(4,1,2)
+                ScaleImage(data).plot()
+                plt.gca().set_aspect(aspect=12)
+                
                 plt.tight_layout()
 
                 plt.subplot(4,1,3)
@@ -621,13 +711,33 @@ class mageRedux:
             scale_error = (1/std_invsens_interp) * (1/gaussian_filter(obj_flux, sigma=100))
             scale_error /= np.nanmean(scale_error) ## normalize 
             corrected_error = obj_error * std_invsens_interp * (1/scale_error)**2 ## This should scale the error where the edges have higher error
-
+            # corrected_error = obj_error * std_invsens_interp
+            
             ## Correct for any large scale variation -- this might arise for faint sources where the flux drops much faster
             ## Or targets observed with differerent airmasses or slit losses. We will not try to account for all of those 
             ## Instead this approach aims to account for all of that.
             obj_flux_smooth = gaussian_filter(corrected_flux, sigma=100)
-            obj_flux_smooth /= np.nanmedian(corrected_flux)
+
+            start = np.nanmedian(obj_flux_smooth[:50])
+            end   = np.nanmedian(obj_flux_smooth[-50:])
+            wavstart = obj_wave[0]
+            wavend = obj_wave[-1]
+            # Calculate slope and bias
+            slope = (end - start) / (wavend - wavstart)
+            bias = start - slope * wavstart
+
+            # Fit a straight line
+            obj_flux_fit = slope * obj_wave + bias
+
+
+            # obj_flux_smooth /= np.nanmedian(corrected_flux)
             corrected_flux /= obj_flux_smooth
+            corrected_flux *= obj_flux_fit
+
+            corrected_error /= obj_flux_smooth
+            corrected_error *= obj_flux_fit
+
+            
 
             if(plotting):
                 plt.figure(figsize=(12,7))
