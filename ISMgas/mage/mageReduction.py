@@ -655,7 +655,7 @@ class mageRedux:
         # Save the extracted spectra 
         save_as_pickle(extracted_spectra, objid + "_extracted.pkl")
     
-    def correctSensitivity(self,plotting=True):
+    def correctSensitivity(self,plotting=True, faintTarget=False):
         """
         Given a object extracted and a standard star extracted pickle files, 
         flux calibrate the data.
@@ -707,29 +707,30 @@ class mageRedux:
             corrected_error = obj_error * std_invsens_interp * (1/scale_error)**2 ## This should scale the error where the edges have higher error
             # corrected_error = obj_error * std_invsens_interp
             
-            ## Correct for any large scale variation -- this might arise for faint sources where the flux drops much faster
-            ## Or targets observed with differerent airmasses or slit losses. We will not try to account for all of those 
-            ## Instead this approach aims to account for all of that.
-            obj_flux_smooth = gaussian_filter(corrected_flux, sigma=100)
+            if(faintTarget):
+                ## Correct for any large scale variation -- this might arise for faint sources where the flux drops much faster
+                ## Or targets observed with differerent airmasses or slit losses. We will not try to account for all of those 
+                ## Instead this approach aims to account for all of that.
+                obj_flux_smooth = gaussian_filter(corrected_flux, sigma=100)
 
-            start = np.nanmedian(obj_flux_smooth[:30])
-            end   = np.nanmedian(obj_flux_smooth[-30:])
-            wavstart = obj_wave[0]
-            wavend = obj_wave[-1]
-            # Calculate slope and bias
-            slope = (end - start) / (wavend - wavstart)
-            bias = start - slope * wavstart
+                start = np.nanmedian(obj_flux_smooth[:30])
+                end   = np.nanmedian(obj_flux_smooth[-30:])
+                wavstart = obj_wave[0]
+                wavend = obj_wave[-1]
+                # Calculate slope and bias
+                slope = (end - start) / (wavend - wavstart)
+                bias = start - slope * wavstart
 
-            # Fit a straight line
-            obj_flux_fit = slope * obj_wave + bias
+                # Fit a straight line
+                obj_flux_fit = slope * obj_wave + bias
 
 
-            # obj_flux_smooth /= np.nanmedian(corrected_flux)
-            corrected_flux /= obj_flux_smooth
-            corrected_flux *= obj_flux_fit
+                # obj_flux_smooth /= np.nanmedian(corrected_flux)
+                corrected_flux /= obj_flux_smooth
+                corrected_flux *= obj_flux_fit
 
-            corrected_error /= obj_flux_smooth
-            corrected_error *= obj_flux_fit
+                corrected_error /= obj_flux_smooth
+                corrected_error *= obj_flux_fit
 
             
 
