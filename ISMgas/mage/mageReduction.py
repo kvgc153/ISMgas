@@ -198,7 +198,7 @@ class mageRedux:
         return(poly,coeffs)
 
 
-    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, scaleError = 1, saveboxcar=False,debug=False):
+    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, crr_spatialprofile=True,scaleError = 1, saveboxcar=False,debug=False):
     
         extracted_spectra = {}
         objid = self.objid
@@ -245,7 +245,7 @@ class mageRedux:
                     ] =1 
     
             idxs = list(range(data.shape[1])) 
-            poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=10)
+            poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100)
 
             # evaluate on dense grid
             idxs = list(range(data.shape[1])) 
@@ -443,22 +443,35 @@ class mageRedux:
             ## First pass at getting the offsets
             offsets = []
             idxs = []
-                
-            for idx in range(data.shape[1]):
-                offset = 0 
+
+            if(crr_spatialprofile):
+                ## First pass at getting the offsets
+                offsets = []
+                idxs = []
+                data_traceextract = gaussian_filter(data, sigma=(0,4)) ## Smooth along the dispersion direction to reduce noise
             
-                dataTop = data_mask[:round(hdr0['OBJPOS']), idx] 
-                dataBottom = data_mask[round(hdr0['OBJPOS']):, idx]
+                for idx in range(data.shape[1]):
+                    ## Cross correlate the spatial profile with the data to get the offset
+                    data_traceextract[:4,:] = np.nan ## Avoid edge effects from the cross correlation
+                    data_traceextract[-4:,:] = np.nan
+                    foo = correlate(data_traceextract[:,idx], obj_spatial_profile, mode='same')
+                    offset = np.nanargmax(foo)
+                    offsets.append(offset)
+                    idxs.append(idx)
+                    
+            else:
+                    
+                for idx in range(data.shape[1]):
+                    offset = 0 
+                
+                    dataTop = data_mask[:round(hdr0['OBJPOS']), idx] 
+                    dataBottom = data_mask[round(hdr0['OBJPOS']):, idx]
+            
+                    offsetTop = np.nansum(dataTop,axis=0) ## in pixels
+                    offsetBottom = np.nansum(dataBottom,axis=0) ## in pixels
         
-                offsetTop = np.nansum(dataTop,axis=0) ## in pixels
-                offsetBottom = np.nansum(dataBottom,axis=0) ## in pixels
-    
-                offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
-                idxs.append(idx)
-                trace2D[
-                    round(hdr0['OBJPOS'])- self.extractWindowMin + (offsetTop- offsetBottom): round(hdr0['OBJPOS'])+ self.extractWindowMax+1 + (offsetTop- offsetBottom),
-                    idx
-                    ] =1 
+                    offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
+                    idxs.append(idx)
 
             idxs = np.asarray(idxs)
             offsets = np.asarray(offsets)
