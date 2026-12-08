@@ -7,6 +7,9 @@ from scipy.ndimage import gaussian_filter
 from scipy.signal import correlate,medfilt
 from scipy.interpolate import UnivariateSpline 
 from lmfit import Model
+
+from astropy.stats import SigmaClip
+from photutils.background import Background2D, MedianBackground
 from ISMgas.visualization.fits import ScaleImage
 from ISMgas.SupportingFunctions import load_pickle, interpolateData, save_as_pickle,bin_ndarray
 
@@ -31,12 +34,9 @@ class mageRedux:
         }   
         self.stdstar = stdstar
         self.stdstarSpec = ascii.read(self.stdstarDictHighRes[self.stdstar]['specFile'], names=["wave", "FLAM16", "bins"])
-
-
         #Smooth
         self.stdstarSpec['FLAM16'] = medfilt(self.stdstarSpec['FLAM16'], kernel_size=51)
         
-
         plt.plot(
             self.stdstarSpec['wave'],
             self.stdstarSpec['FLAM16'],
@@ -150,8 +150,55 @@ class mageRedux:
         )
         plt.show()
 
+    def dataloaderOrder(self,filename,order):
+        hdr0 = fits.getheader(filename)
+        data = fits.getdata(filename)
+        error = fits.getdata(filename.replace("sum.fits", "sumsig.fits"))
+        wave0 = (np.arange(hdr0['NAXIS1']) - hdr0['CRPIX1'] + 1) * hdr0['CD1_1'] + hdr0['CRVAL1']
 
-    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, scaleError = 1, debug=False):
+        data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
+
+        return data,error,wave0,hdr0
+
+    def fitCubicPoly(self,idxs, offsets,n_iterations=1):
+        # Use a cubic fit to get a functional form for the offsets
+        deg = 3  # cubic fit
+
+        # polynomial fit
+        best_error = np.inf
+        best_poly = None
+        best_coeffs = None
+
+        idxs= np.asarray(idxs)
+        offsets = np.asarray(offsets)
+
+        for _ in range(n_iterations):
+
+            # Randomly select a subset of points
+            sample_idx = np.random.choice(len(idxs), size=int(0.8 * len(idxs)), replace=False)
+
+            # Polynomial fit
+            coeffs = np.polyfit(idxs[sample_idx], offsets[sample_idx], deg)
+            poly = np.poly1d(coeffs)
+
+            # Calculate error on all points
+            residuals = offsets - poly(idxs)
+            errorFoo = np.sum(residuals**2)
+
+            # Keep the best fit
+            if errorFoo < best_error:
+                best_error = errorFoo
+                best_coeffs = coeffs
+                best_poly = poly
+
+        # Best polynomial
+        poly = best_poly
+        coeffs = best_coeffs
+
+        return(poly,coeffs)
+
+
+    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, scaleError = 1, saveboxcar=False,debug=False):
     
         extracted_spectra = {}
         objid = self.objid
@@ -161,16 +208,9 @@ class mageRedux:
             self.objPosDefinition()
 
 
-
         ## Define the trace ##
         for order,file in enumerate(sorted(self.files)):
-            hdr0 = fits.getheader(file)
-
-            data = fits.getdata(file)
-            error = fits.getdata(file.replace("sum.fits", "sumsig.fits"))
-            wave0 = (np.arange(hdr0['NAXIS1']) - hdr0['CRPIX1'] + 1) * hdr0['CD1_1'] + hdr0['CRVAL1']
-
-            data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
+            data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
 
             if(debug):
                 plt.figure(figsize=(12,12))
@@ -204,22 +244,14 @@ class mageRedux:
                     idx
                     ] =1 
     
-            idxs = list(range(data.shape[1]))
-    
-            # Use a cubic fit to get a functional form for the offsets
-            deg = 3  # cubic fit
-            
-            # polynomial fit
-            coeffs = np.polyfit(idxs, offsets, deg)
-            poly = np.poly1d(coeffs)
-            
+            idxs = list(range(data.shape[1])) 
+            poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=10)
+
             # evaluate on dense grid
+            idxs = list(range(data.shape[1])) 
             offsets_fit = poly(idxs)
-            
-            ## Final form of the extracted trace
+            ## extracted trace
             trace2D = data*0
-
-
 
 
             for idx in range(data.shape[1]):
@@ -253,13 +285,9 @@ class mageRedux:
 
             trace2D_DB[order] = trace2D
 
-
-
             ## Extract spectra
             extractWave = wave0
             extractSpec = np.nansum(data*trace2D, axis=0) 
-            extractVariation = np.nanstd(data*trace2D, axis=0)
-  
             extractErr  = scaleError* np.sqrt(np.nansum((error**2)*trace2D, axis=0)) # in quadrature
 
 
@@ -282,80 +310,75 @@ class mageRedux:
                 plt.ylim([0,None])
                 plt.xlim([wave0[0], wave0[-1]])
               
-    
-            if(standardstar):
-    
-                fooWave = extractWave
-                fooFlux  = extractSpec
-                fooError = extractErr
-    
-                from scipy.interpolate import interp1d
-                ## Flux calibrate
-                f = interp1d(self.stdstarSpec['wave'], self.stdstarSpec['FLAM16'], fill_value='extrapolate')
-                interpolate_flux = f(fooWave)
+            if(saveboxcar):
+                if(standardstar):
+        
+                    fooWave = extractWave
+                    fooFlux  = extractSpec
+                    fooError = extractErr
+        
+                    from scipy.interpolate import interp1d
+                    ## Flux calibrate
+                    f = interp1d(self.stdstarSpec['wave'], self.stdstarSpec['FLAM16'], fill_value='extrapolate')
+                    interpolate_flux = f(fooWave)
 
-                extractSpec = gaussian_filter(fooFlux, sigma=100)
+                    extractSpec = gaussian_filter(fooFlux, sigma=100)
 
-                ## Clip the sensitivity function at the edges 
-                threshold = clip_threshold # X% of peak flux
+                    ## Clip the sensitivity function at the edges 
+                    threshold = clip_threshold # X% of peak flux
 
-                mask_thresh = extractSpec < threshold * np.nanmax(extractSpec)
+                    mask_thresh = extractSpec < threshold * np.nanmax(extractSpec)
 
-                extractWave[mask_thresh] = np.nan
-                extractSpec[mask_thresh] = np.nan
-                extractErr[mask_thresh] = np.nan
+                    extractWave[mask_thresh] = np.nan
+                    extractSpec[mask_thresh] = np.nan
+                    extractErr[mask_thresh] = np.nan
 
-                if(debug):
-                    plt.plot(
-                            extractWave,
-                            extractSpec,
-                            color='red',
-                            drawstyle='steps-mid'
-                        )
+                    if(debug):
+                        plt.plot(
+                                extractWave,
+                                extractSpec,
+                                color='red',
+                                drawstyle='steps-mid'
+                            )
 
-                if(fluxcalibrate):
-                    extracted_spectra[order]={
-                        'wave': extractWave,
-                        'flux': extractSpec, 
-                        'error':  extractErr,
-                        'sensitivity': interpolate_flux/extractSpec
-                    }
+                    if(fluxcalibrate):
+                        extracted_spectra[order]={
+                            'wave': extractWave,
+                            'flux': extractSpec, 
+                            'error':  extractErr,
+                            'sensitivity': interpolate_flux/extractSpec
+                        }
 
-                else:
-                    extracted_spectra[order]={
-                        'wave': extractWave,
-                        'flux': extractSpec, 
-                        'error':  extractErr,
-                        'sensitivity': 1/extractSpec
-                    }
-            
-            else:
+                    else:
+                        extracted_spectra[order]={
+                            'wave': extractWave,
+                            'flux': extractSpec, 
+                            'error':  extractErr,
+                            'sensitivity': 1/extractSpec
+                        }
                 
-                extracted_spectra[order]= {
-                    'wave': extractWave,
-                    'flux': extractSpec,
-                    'error' : extractErr
-                }
+                else:
+                    
+                    extracted_spectra[order]= {
+                        'wave': extractWave,
+                        'flux': extractSpec,
+                        'error' : extractErr
+                    }
 
-            plt.show()
+                plt.show()
 
         ##############################################
         ### Step-2 : Get spatial profile of target ###
         ##############################################
-
         orders_for_profile = [5,6,7,8,9,10]
 
         plt.figure(figsize=(6,6))
         profile_collapsed = []
         for order,file in enumerate(sorted(self.files)):
             if(order in orders_for_profile):
-                hdr0 = fits.getheader(file)
-                data = fits.getdata(file)
-                error = fits.getdata(file.replace("sum.fits", "sumsig.fits"))
+                data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
 
-                data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
                 trace2D = trace2D_DB[order]
-
                 spatial_profile = np.zeros((self.extractWindowMax+ self.extractWindowMin + 1 ,data.shape[1]))*np.nan
 
                 for idx in range(data.shape[1]):
@@ -406,25 +429,13 @@ class mageRedux:
         ###########################################
         ### Step-3: Optimal extraction of trace ###
         ###########################################
-
         extracted_spectra = {}
         objid = self.objid
-
         trace2D_DB = {}
 
         ## Define the trace ##
         for order,file in enumerate(sorted(self.files)):
-            hdr0 = fits.getheader(file)
-            data = fits.getdata(file)
-            error = fits.getdata(file.replace("sum.fits", "sumsig.fits"))
-            wave0 = (np.arange(hdr0['NAXIS1']) - hdr0['CRPIX1'] + 1) * hdr0['CD1_1'] + hdr0['CRVAL1']
-
-            data,error,wave0 = self.maskBadRegions(order, data,error,wave0)
-
-
-            data_traceextract = gaussian_filter(data, sigma=(0,4)) ## Smooth along the dispersion direction to reduce noise
-            
-
+            data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
             data_mask = (data==0) ## This traces how the slit changes along the dispersion direction
             data_mask.astype(int)
             trace2D = data*0
@@ -432,14 +443,6 @@ class mageRedux:
             ## First pass at getting the offsets
             offsets = []
             idxs = []
-            # for idx in range(data.shape[1]):
-            #     ## Cross correlate the spatial profile with the data to get the offset
-            #     data_traceextract[:4,:] = np.nan ## Avoid edge effects from the cross correlation
-            #     data_traceextract[-4:,:] = np.nan
-            #     foo = correlate(data_traceextract[:,idx], obj_spatial_profile, mode='same')
-            #     offset = np.nanargmax(foo)
-            #     offsets.append(offset)
-            #     idxs.append(idx)
                 
             for idx in range(data.shape[1]):
                 offset = 0 
@@ -452,47 +455,17 @@ class mageRedux:
     
                 offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
                 idxs.append(idx)
+                trace2D[
+                    round(hdr0['OBJPOS'])- self.extractWindowMin + (offsetTop- offsetBottom): round(hdr0['OBJPOS'])+ self.extractWindowMax+1 + (offsetTop- offsetBottom),
+                    idx
+                    ] =1 
 
             idxs = np.asarray(idxs)
             offsets = np.asarray(offsets)
-       
-            # Use a cubic fit to get a functional form for the offsets
-            deg = 3  # cubic fit
-            
-            # polynomial fit
-            best_error = np.inf
-            best_poly = None
-            best_coeffs = None
+            poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100)
 
-            n_iterations = 100
-
-            for _ in range(n_iterations):
-
-                # Randomly select a subset of points
-                sample_idx = np.random.choice(len(idxs), size=int(0.8 * len(idxs)), replace=False)
-
-                # Polynomial fit
-                coeffs = np.polyfit(idxs[sample_idx], offsets[sample_idx], deg)
-                poly = np.poly1d(coeffs)
-
-                # Calculate error on all points
-                residuals = offsets - poly(idxs)
-                errorFoo = np.sum(residuals**2)
-
-                # Keep the best fit
-                if errorFoo < best_error:
-                    best_error = errorFoo
-                    best_coeffs = coeffs
-                    best_poly = poly
-
-            # Best polynomial
-            poly = best_poly
-            coeffs = best_coeffs
-
-
-            idxs = list(range(data.shape[1]))
-    
             # evaluate on dense grid
+            idxs = list(range(data.shape[1]))
             offsets_fit = poly(idxs)
             
             ## Final form of the extracted trace
@@ -514,6 +487,7 @@ class mageRedux:
                     ## Deal with fractional pixel offsets 
                     x = np.arange(obj_spatial_profile.shape[0])
                     y = obj_spatial_profile
+
                     ## Interpolate to a finer grid to get the fractional pixel offsets -- similar to how we deal with for NIRES and KCWI
                     scale_factor = 25
                     xnew = np.arange(0, len(x)-1+1/scale_factor, 1/scale_factor)
@@ -523,7 +497,7 @@ class mageRedux:
                     roll_offset = int((offsets_fit[idx] - round(offsets_fit[idx])) * scale_factor)
                     y_interp_roll = np.roll(y_interp, roll_offset)
 
-                    ## Interpolate back to the original grid
+                    ## Interpolate back to the original grid - OLD
                     # y_interp_back = interpolateData(x=xnew, y=y_interp_roll, xnew=x)
            
                     ## Integrate over each original pixel
@@ -538,34 +512,42 @@ class mageRedux:
 
             trace2D_DB[order] = trace2D
 
-
+            ## The background in each order is typically non-zero so we need to reove this excess such that the sky is ~0.
+            ## This is just a simple background subtract i.e., a single value. However it does vary spatially which we are not correcting.
+            # trace2DSky = -trace2D.copy() + 1
+            # trace2DSky[trace2DSky==0] = np.nan
+            # data_sky = data*trace2DSky
+            # data_sky[data_sky==0] = np.nan 
+            # data_sky_median = np.nanmedian(data_sky.flatten())
+            # print("Median sky background is ", data_sky_median)
+            # data = data - data_sky_median
+            ###################################################
 
             ## Extract spectra
             extractWave = wave0
             extractSpec = np.nansum(data*trace2D, axis=0) 
-            extractVariation = np.nanstd(data*trace2D, axis=0)
-            extractSNR = extractSpec/extractVariation ## SNR
             extractErr  = scaleError* np.sqrt(np.nansum((error**2)*trace2D, axis=0)) # in quadrature
+            extractSNR = extractSpec/extractErr## SNR
 
         
             if(plotting):
 
                 plt.figure(figsize=(12,12))
 
-                plt.subplot(4,1,1)
+                plt.subplot(5,1,1)
                 ScaleImage(data).plot()
                 plt.imshow(trace2D, origin='lower', cmap = 'rainbow', alpha = 0.3)       
                 plt.gca().set_aspect(aspect=12)
 
                 plt.tight_layout()
 
-                plt.subplot(4,1,2)
+                plt.subplot(5,1,2)
                 ScaleImage(data).plot()
                 plt.gca().set_aspect(aspect=12)
                 
                 plt.tight_layout()
 
-                plt.subplot(4,1,3)
+                plt.subplot(5,1,3)
 
                 plt.plot(
                     extractWave,
@@ -584,7 +566,7 @@ class mageRedux:
                 plt.xlim([wave0[0], wave0[-1]])
                 plt.tight_layout()
 
-                plt.subplot(4,1,4)
+                plt.subplot(5,1,4)
 
                 plt.plot(
                     extractWave,
@@ -597,11 +579,23 @@ class mageRedux:
                 plt.title("Normalized spectrum")
                 plt.tight_layout()
 
+                plt.subplot(5,1,5)
+
+                plt.plot(
+                    extractWave,
+                    extractSNR,
+                    color='black',
+                    drawstyle='steps-mid'
+                )
+                plt.ylim([0,None])
+                plt.xlim([wave0[0], wave0[-1]])
+                plt.title("SNR" + f"(Median = {round(np.nanmedian(extractSNR))})")
+                plt.tight_layout()
+
                 plt.savefig(self.objid + "_order_" + str(order) + ".png", dpi=300)
 
     
             if(standardstar):
-    
                 fooWave = extractWave
                 fooFlux  = extractSpec
                 fooError = extractErr
