@@ -198,7 +198,7 @@ class mageRedux:
         return(poly,coeffs)
 
 
-    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, crr_spatialprofile=True,scaleError = 1, saveboxcar=False,debug=False):
+    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, crr_spatialprofile=True,scaleError = 1, boxcar=True, saveboxcar=False,debug=False):
     
         extracted_spectra = {}
         objid = self.objid
