@@ -160,42 +160,53 @@ class mageRedux:
 
         return data,error,wave0,hdr0
 
-    def fitCubicPoly(self,idxs, offsets,n_iterations=1):
-        # Use a cubic fit to get a functional form for the offsets
-        deg = 3  # cubic fit
+    def fitCubicPoly(self, idxs, offsets, n_iterations=1, known_coeffs=None):
+        """
+        Fit a cubic polynomial.
 
-        # polynomial fit
+        If known_coeffs are provided, keep the cubic coefficients fixed
+        and fit only the constant offset.
+        """
+
+        idxs = np.asarray(idxs)
+        offsets = np.asarray(offsets)
+
+        if known_coeffs is not None:
+            # Known cubic coefficients: a, b, c
+            a, b, c = known_coeffs
+
+            # Fit only the constant offset
+            d = np.mean(offsets - (a * idxs**3 + b * idxs**2 + c * idxs))
+
+            coeffs = np.array([a, b, c, d])
+            poly = np.poly1d(coeffs)
+
+            return poly, coeffs
+
+        # Otherwise, perform the original cubic fit
+        deg = 3
         best_error = np.inf
         best_poly = None
         best_coeffs = None
 
-        idxs= np.asarray(idxs)
-        offsets = np.asarray(offsets)
-
         for _ in range(n_iterations):
 
-            # Randomly select a subset of points
-            sample_idx = np.random.choice(len(idxs), size=int(0.8 * len(idxs)), replace=False)
+            sample_idx = np.random.choice(
+                len(idxs), size=int(0.8 * len(idxs)), replace=False
+            )
 
-            # Polynomial fit
             coeffs = np.polyfit(idxs[sample_idx], offsets[sample_idx], deg)
             poly = np.poly1d(coeffs)
 
-            # Calculate error on all points
             residuals = offsets - poly(idxs)
-            errorFoo = np.sum(residuals**2)
+            error = np.sum(residuals**2)
 
-            # Keep the best fit
-            if errorFoo < best_error:
-                best_error = errorFoo
+            if error < best_error:
+                best_error = error
                 best_coeffs = coeffs
                 best_poly = poly
 
-        # Best polynomial
-        poly = best_poly
-        coeffs = best_coeffs
-
-        return(poly,coeffs)
+        return best_poly, best_coeffs
 
 
     def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, crr_spatialprofile=True,scaleError = 1, boxcar=True, saveboxcar=False,debug=False):
@@ -206,6 +217,8 @@ class mageRedux:
         trace2D_DB = {}
         if(standardstar):
             self.objPosDefinition()
+           
+
 
 
         ## Define the trace ##
@@ -245,7 +258,17 @@ class mageRedux:
                     ] =1 
     
             idxs = list(range(data.shape[1])) 
-            poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100)
+
+            if(standardstar):
+                poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100)
+                ## Save the coeffcients
+                save_as_pickle(coeffs,f"ststar_poly_fitparams_{order}.pkl")
+
+            else: 
+                coeffs = load_pickle(f"ststar_poly_fitparams_{order}.pkl")
+                poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100, known_coeffs=coeffs[:3])
+
+
 
             # evaluate on dense grid
             idxs = list(range(data.shape[1])) 
@@ -381,15 +404,17 @@ class mageRedux:
                 trace2D = trace2D_DB[order]
                 spatial_profile = np.zeros((self.extractWindowMax+ self.extractWindowMin + 1 ,data.shape[1]))*np.nan
 
+                ## Only choose the central region for defining the trace 
                 for idx in range(data.shape[1]):
-                    foo = trace2D[:,idx] * data[:,idx]
-                    mask = (foo>0)
+                    if((idx>700) & (idx<1500)):
+                        foo = trace2D[:,idx] * data[:,idx]
+                        mask = (foo>0)
 
-                    foo_trace = foo[mask]
-                    try:
-                        spatial_profile[:,idx] = foo_trace
-                    except ValueError as e:
-                        pass ## Not all pixels will have same shape due to rounding errors from fitting the profile. This is fine as long as there are enough pixels which there should be 
+                        foo_trace = foo[mask]
+                        try:
+                            spatial_profile[:,idx] = foo_trace
+                        except ValueError as e:
+                            pass ## Not all pixels will have same shape due to rounding errors from fitting the profile. This is fine as long as there are enough pixels which there should be 
 
                 profile_collapse = np.nansum(np.asarray(spatial_profile),axis=1)
                 profile_collapse /= np.nanmax(profile_collapse,axis=0)
@@ -409,12 +434,21 @@ class mageRedux:
             lw=3,
             label='final profile'
         )
+
         obj_spatial_profile = obj_spatial_profile - np.nanmin(obj_spatial_profile)
-        obj_spatial_profile[obj_spatial_profile<0] = 0
-        obj_spatial_profile /= np.nanmax(obj_spatial_profile) ## renormalize
+        obj_spatial_profile[obj_spatial_profile<0] = np.nan
+        # obj_spatial_profile /= np.nanmax(obj_spatial_profile) ## renormalize
+        lowerlimit = np.nanmax(obj_spatial_profile)*0.1
+  
+        if(boxcar):
+
+            obj_spatial_profile[(obj_spatial_profile > lowerlimit)] = 1
+            obj_spatial_profile[obj_spatial_profile<1] = 0 
+
+
         plt.plot(
             obj_spatial_profile,
-            color='black',
+            color='cyan',
             drawstyle='steps-mid',
             lw=3,
             label='final profile corrected'
@@ -452,8 +486,8 @@ class mageRedux:
             
                 for idx in range(data.shape[1]):
                     ## Cross correlate the spatial profile with the data to get the offset
-                    data_traceextract[:4,:] = np.nan ## Avoid edge effects from the cross correlation
-                    data_traceextract[-4:,:] = np.nan
+                    data_traceextract[:2,:] = np.nan ## Avoid edge effects from the cross correlation
+                    data_traceextract[-2:,:] = np.nan
                     foo = correlate(data_traceextract[:,idx], obj_spatial_profile, mode='same')
                     offset = np.nanargmax(foo)
                     offsets.append(offset)
@@ -473,9 +507,19 @@ class mageRedux:
                     offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
                     idxs.append(idx)
 
+
+
+                
             idxs = np.asarray(idxs)
             offsets = np.asarray(offsets)
-            poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100)
+            if(standardstar):
+                poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100)
+                ## Save the coeffcients
+                save_as_pickle(coeffs,f"ststar_poly_fitparams_{order}.pkl")
+
+            else: 
+                coeffs = load_pickle(f"ststar_poly_fitparams_{order}.pkl")
+                poly,coeffs = self.fitCubicPoly(idxs,offsets,n_iterations=100, known_coeffs=coeffs[:3])
 
             # evaluate on dense grid
             idxs = list(range(data.shape[1]))
