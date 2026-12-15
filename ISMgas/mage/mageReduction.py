@@ -105,50 +105,125 @@ class mageRedux:
             
         return data,error,wave0 
 
-    def objPosDefinition(self):
-        ORDER = []
-        OBJPOS = []
-        ## Define the trace ##
-        for order,file in enumerate(sorted(self.files)):
-            hdr0 = fits.getheader(file)
-           
-            ORDER.append(order)
-            OBJPOS.append( hdr0['OBJPOS'])
-        OBJPOS=np.asarray(OBJPOS)
-        plt.figure(figsize=(4,4),dpi=150)
-        plt.scatter(
-            ORDER,
-            OBJPOS,
-            color='black'
-        )
-        plt.xlabel("Order")
-        plt.ylabel("OBJPOS - OBJPOS[0]")
-        plt.title("order v/s OBJPOS")
+    def objPosDefinition(self,stdstar=True):
+        if(stdstar):
+            ORDER = []
+            OBJPOS = []
+            ## Define the trace ##
+            for order,file in enumerate(sorted(self.files)):
+                hdr0 = fits.getheader(file)
+            
+                ORDER.append(order)
+                OBJPOS.append( hdr0['OBJPOS'])
+            OBJPOS=np.asarray(OBJPOS)
+            plt.figure(figsize=(4,4),dpi=150)
+            plt.scatter(
+                ORDER,
+                OBJPOS,
+                color='black'
+            )
+            plt.xlabel("Order")
+            plt.ylabel("OBJPOS")
+            plt.title("order v/s OBJPOS")
 
-        ## Fit a straight line 
-        def linear(x, m, b):
-            return m*x + b
+            ## Fit a straight line 
+            def linear(x, m, b):
+                return m*x + b
 
-        x = np.asarray(ORDER)   
-        y = OBJPOS 
-        model = Model(linear)
-        params = model.make_params(m=1, b=0)
-        result = model.fit(y, params, x=x)
+            x = np.asarray(ORDER)   
+            y = OBJPOS 
+            model = Model(linear)
+            params = model.make_params(m=1, b=0)
+            result = model.fit(y, params, x=x)
 
-        slope = result.params['m'].value
-        intercept = result.params['b'].value
+            slope = result.params['m'].value
+            intercept = result.params['b'].value
 
-        print(f"Slope = {slope:.4f}")
-        print(f"Intercept = {intercept:.4f}")
+            print(f"Slope = {slope:.4f}")
+            print(f"Intercept = {intercept:.4f}")
 
-        # Plot data and fit
+            # Plot data and fit
 
-        plt.plot(
-            x,
-            linear(x, result.params['m'].value, result.params['b'].value ),
-            color='red'
-        )
-        plt.show()
+            plt.plot(
+                x,
+                linear(x, result.params['m'].value, result.params['b'].value ),
+                color='red'
+            )
+            plt.tight_layout()
+            plt.savefig(f"{self.objid}_offsets.png")
+            plt.show()
+
+            save_as_pickle([ result.params['m'].value, result.params['b'].value], "standard_star_offsets.pkl")
+
+            best_fit_offsets = linear(x, result.params['m'].value, result.params['b'].value )
+
+            return best_fit_offsets
+
+        else:
+            #load stdstar
+            stdstar_bestfit = load_pickle("standard_star_offsets.pkl")
+            ORDER = []
+            OBJPOS = []
+            ## Define the trace ##
+            for order,file in enumerate(sorted(self.files)):
+                hdr0 = fits.getheader(file)
+            
+                ORDER.append(order)
+                OBJPOS.append( hdr0['OBJPOS'])
+            OBJPOS=np.asarray(OBJPOS)
+            plt.figure(figsize=(4,4),dpi=150)
+            plt.scatter(
+                ORDER[2:-2],
+                OBJPOS[2:-2], ## only use the central orders for definition
+                color='black'
+            )
+            plt.xlabel("Order")
+            plt.ylabel("OBJPOS")
+            plt.title("order v/s OBJPOS")
+
+            ## Fit a straight line 
+            def linear(x, m, b):
+                return m*x + b
+
+            x = np.asarray(ORDER)   
+            y = OBJPOS 
+
+            model = Model(linear)
+            params = model.make_params(m=1, b=0)
+            result = model.fit(y, params, x=x)
+
+            slope = result.params['m'].value
+            intercept = result.params['b'].value
+
+            print(f"Slope = {slope:.4f}")
+            print(f"Intercept = {intercept:.4f}")
+
+            # Plot data and fit
+            plt.plot(
+                x,
+                linear(x, result.params['m'].value, result.params['b'].value ),
+                color='black',
+                ls='--'
+            )
+
+            ## overlay standard star
+            plt.plot(
+                x,
+                linear(x, stdstar_bestfit[0], stdstar_bestfit[1] ),
+                color='red'
+            )
+            plt.plot(
+                x,
+                linear(x, -stdstar_bestfit[0], stdstar_bestfit[1] ),
+                color='red',
+                ls='--'
+            )
+            plt.tight_layout()
+            plt.savefig(f"{self.objid}_offsets.png")
+            plt.show()
+
+            best_fit_offsets = linear(x, result.params['m'].value, result.params['b'].value )
+            return best_fit_offsets
 
     def dataloaderOrder(self,filename,order):
         hdr0 = fits.getheader(filename)
@@ -209,18 +284,18 @@ class mageRedux:
         return best_poly, best_coeffs
 
 
-    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, crr_spatialprofile=True,scaleError = 1, boxcar=True, saveboxcar=False,debug=False):
+    def extractAndPlot(self,  ylim=[0,1200], plotting=True, standardstar=False, fluxcalibrate=False, clip_threshold=0.4, crr_spatialprofile=True, objpos = [],scaleError = 1, boxcar=True, saveboxcar=False,debug=False):
     
         extracted_spectra = {}
         objid = self.objid
 
         trace2D_DB = {}
-        if(standardstar):
-            self.objPosDefinition()
-           
+        if(len(objpos)==0):
+            bestfit_objpos = self.objPosDefinition(stdstar=standardstar)
 
-
-
+        else:
+            print("Using user defined objpos")
+            bestfit_objpos = objpos
         ## Define the trace ##
         for order,file in enumerate(sorted(self.files)):
             data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
@@ -240,20 +315,22 @@ class mageRedux:
             ### Step-1 : Do a box car extraction to get started ###
             #######################################################
 
+            # objposOrder = hdr0['OBJPOS']
+            objposOrder = bestfit_objpos[order]
 
             offsets = []
             for idx in range(data.shape[1]):
                 offset = 0 
             
-                dataTop = data_mask[:round(hdr0['OBJPOS']), idx] 
-                dataBottom = data_mask[round(hdr0['OBJPOS']):, idx]
+                dataTop = data_mask[:round(objposOrder), idx] 
+                dataBottom = data_mask[round(objposOrder):, idx]
         
                 offsetTop = np.nansum(dataTop,axis=0) ## in pixels
                 offsetBottom = np.nansum(dataBottom,axis=0) ## in pixels
     
-                offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
+                offsets.append(round(objposOrder) + offsetTop- offsetBottom)
                 trace2D[
-                    round(hdr0['OBJPOS'])- self.extractWindowMin + (offsetTop- offsetBottom): round(hdr0['OBJPOS'])+ self.extractWindowMax+1 + (offsetTop- offsetBottom),
+                    round(objposOrder)- self.extractWindowMin + (offsetTop- offsetBottom): round(objposOrder)+ self.extractWindowMax+1 + (offsetTop- offsetBottom),
                     idx
                     ] =1 
     
@@ -494,17 +571,19 @@ class mageRedux:
                     idxs.append(idx)
                     
             else:
-                    
+                # objposOrder = hdr0['OBJPOS']
+                objposOrder = bestfit_objpos[order]
+
                 for idx in range(data.shape[1]):
                     offset = 0 
                 
-                    dataTop = data_mask[:round(hdr0['OBJPOS']), idx] 
-                    dataBottom = data_mask[round(hdr0['OBJPOS']):, idx]
+                    dataTop = data_mask[:round(objposOrder), idx] 
+                    dataBottom = data_mask[round(objposOrder):, idx]
             
                     offsetTop = np.nansum(dataTop,axis=0) ## in pixels
                     offsetBottom = np.nansum(dataBottom,axis=0) ## in pixels
         
-                    offsets.append(round(hdr0['OBJPOS']) + offsetTop- offsetBottom)
+                    offsets.append(round(objposOrder) + offsetTop- offsetBottom)
                     idxs.append(idx)
 
 
