@@ -9,6 +9,7 @@ from scipy.interpolate import UnivariateSpline
 from lmfit import Model
 
 from astropy.stats import SigmaClip
+import astropy.units as u
 from photutils.background import Background2D, MedianBackground
 from ISMgas.visualization.fits import ScaleImage
 from ISMgas.SupportingFunctions import load_pickle, interpolateData, save_as_pickle,bin_ndarray
@@ -29,11 +30,60 @@ class mageRedux:
         # self.stdstar = stdstar
         # self.stdstarSpec = ascii.read(self.stdstarDict[self.stdstar]['specFile'], names=["wave", "FLAM16", "flux", "bins"])
 
+
         self.stdstarDictHighRes= {
-            'ltt3864' : {'specFile': "nearby_supernova_project/LTT3864"} ## Insert others
+            'ltt3864' : {'specFile': "nearby_supernova_project/LTT3864"}, 
+            'AGK+81266':{'specFile': "nearby_supernova_project/AGK+81266"},
+            'CD-32d9927':{'specFile': "nearby_supernova_project/CD-32d9927"},  
+            'HD93521':{'specFile': "nearby_supernova_project/HD93521"},    
+            'HR4963':{'specFile': "nearby_supernova_project/HR4963"},  
+            'HR8634':{'specFile': "nearby_supernova_project/HR8634"},  
+
+            'LTT1788':{'specFile': "nearby_supernova_project/LTT1788"},  
+            'LTT9239':{'specFile': "nearby_supernova_project/LTT9239"},
+            'BD+254655':{'specFile': "nearby_supernova_project/BD+254655" },
+            'FEIGE110':{'specFile': "nearby_supernova_project/FEIGE110"},    
+            'Hiltner600' :{'specFile': "nearby_supernova_project/Hiltner600"},
+            'HR5501':{'specFile': "nearby_supernova_project/HR5501"},  
+            'HR9087'  :{'specFile': "nearby_supernova_project/HR9087"}, 
+
+            'LTT2415':{'specFile': "nearby_supernova_project/LTT2415"},  
+            'LTT9491':{'specFile': "nearby_supernova_project/LTT9491"},
+            'BD+284211':{'specFile': "nearby_supernova_project/BD+284211" },
+            'FEIGE34':{'specFile': "nearby_supernova_project/FEIGE34"},     
+            'HR1544':{'specFile': "nearby_supernova_project/HR1544"},     
+            'HR718'  :{'specFile': "nearby_supernova_project/HR718"}, 
+            'HZ21' :{'specFile': "nearby_supernova_project/HZ21"},    
+            'LTT377':{'specFile': "nearby_supernova_project/LTT377"},   
+
+            'NGC7293':{'specFile': "nearby_supernova_project/NGC7293"},
+            'BD+332642':{'specFile': "nearby_supernova_project/BD+332642" },
+            'FEIGE66' :{'specFile': "nearby_supernova_project/FEIGE66"},    
+            'HR3454':{'specFile': "nearby_supernova_project/HR3454"},     
+            'HR7596' :{'specFile': "nearby_supernova_project/HR7596"}, 
+            'HZ44' :{'specFile': "nearby_supernova_project/HZ44"},    
+            'LTT3864':{'specFile': "nearby_supernova_project/LTT3864"}, 
+            'BD+75325' :{'specFile': "nearby_supernova_project/BD+75325" },
+            'FEIGE67':{'specFile': "nearby_supernova_project/FEIGE67"},     
+            'HR4468':{'specFile': "nearby_supernova_project/HR4468"},     
+            'HR7950' :{'specFile': "nearby_supernova_project/HR7950"}, 
+            'LTT1020':{'specFile': "nearby_supernova_project/LTT1020"},  
+            'LTT6248':{'specFile': "nearby_supernova_project/LTT6248"},
+
         }   
         self.stdstar = stdstar
-        self.stdstarSpec = ascii.read(self.stdstarDictHighRes[self.stdstar]['specFile'], names=["wave", "FLAM16", "bins"])
+        self.stdstarSpec = ascii.read(self.stdstarDictHighRes[stdstar.upper()]['specFile'], names=["wave", "magAB", "bins"])
+
+        wave =  self.stdstarSpec["wave"] * u.AA 
+        flux =  self.stdstarSpec['magAB']* u.ABmag
+        flam16 = u.def_unit(
+            'flam16', 1e-16 * u.erg / (u.s * u.cm**2 * u.AA)
+        )
+        flux = flux.to(
+            flam16, equivalencies=u.spectral_density(wave)
+        )
+        self.stdstarSpec["FLAM16"] = flux
+
         #Smooth
         self.stdstarSpec['FLAM16'] = medfilt(self.stdstarSpec['FLAM16'], kernel_size=51)
         
@@ -43,6 +93,9 @@ class mageRedux:
             color='black',
             drawstyle='steps-mid'
         )
+        plt.xlabel(f"Wavelength ({wave.unit})")
+        plt.ylabel(f"Flux ({flux.unit})")
+        plt.title(stdstar)
 
         if(combineMode):
             self.objid = objid
