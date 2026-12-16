@@ -343,6 +343,7 @@ class mageRedux:
                        fluxcalibrate=False, 
                        clip_threshold=0.4, 
                        crr_spatialprofile=True, 
+                       subtract_bias=False,
                        objpos = [],
                        scaleError = 1, 
                        orders_for_profile = [5,6,7,8,9,10],
@@ -643,17 +644,17 @@ class mageRedux:
                         idx] = y_interp_back 
 
             trace2D_DB[order] = trace2D
-
-            ## The background in each order is typically non-zero so we need to reove this excess such that the sky is ~0.
-            ## This is just a simple background subtract i.e., a single value. However it does vary spatially which we are not correcting.
-            # trace2DSky = -trace2D.copy() + 1
-            # trace2DSky[trace2DSky==0] = np.nan
-            # data_sky = data*trace2DSky
-            # data_sky[data_sky==0] = np.nan 
-            # data_sky_median = np.nanmedian(data_sky.flatten())
-            # print("Median sky background is ", data_sky_median)
-            # data = data - data_sky_median
-            ###################################################
+            if(subtract_bias):
+                # The background in each order is typically non-zero so we need to reove this excess such that the sky is ~0.
+                # This is just a simple background subtract i.e., a single value. However it does vary spatially which we are not correcting.
+                trace2DSky = -trace2D.copy() + 1
+                trace2DSky[trace2DSky==0] = np.nan
+                data_sky = data*trace2DSky
+                data_sky[data_sky==0] = np.nan 
+                data_sky_median = np.nanmedian(data_sky.flatten())
+                print("Median sky background is ", data_sky_median)
+                data = data - data_sky_median
+                ##################################################
 
             ## Extract spectra
             extractWave = wave0
