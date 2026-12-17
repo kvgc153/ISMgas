@@ -21,7 +21,13 @@ def gaussian(x, amp, cen, wid):
 
 
 class mageRedux:
-    def __init__(self, objid,  stdstar,folder ='', extractWindow=[], combineMode=False):
+    def __init__(self, 
+                 objid,  
+                 stdstar,
+                 folder ='',
+                 extractWindow=[], 
+                 combineMode=False
+        ):
         
         #Init  standard star #
         # self.stdstarDict= {
@@ -158,7 +164,7 @@ class mageRedux:
             
         return data,error,wave0 
 
-    def objPosDefinition(self,stdstar=True):
+    def objPosDefinition(self,stdstar=True,orders_for_profile=[]):
         if(stdstar):
             ORDER = []
             OBJPOS = []
@@ -216,20 +222,33 @@ class mageRedux:
             #load stdstar
             stdstar_bestfit = load_pickle("standard_star_offsets.pkl")
             ORDER = []
+            ORDEREVALUATE = []
             OBJPOS = []
+            OBJPOSVALUE  = []
             ## Define the trace ##
             for order,file in enumerate(sorted(self.files)):
                 hdr0 = fits.getheader(file)
-            
-                ORDER.append(order)
-                OBJPOS.append( hdr0['OBJPOS'])
+                ORDEREVALUATE.append(order)
+                OBJPOSVALUE.append(hdr0['OBJPOS'])
+
+                if(order in orders_for_profile): ## Only fit the orders that the user requested
+                    ORDER.append(order)
+                    OBJPOS.append( hdr0['OBJPOS'])
             OBJPOS=np.asarray(OBJPOS)
+            ORDEREVALUATE= np.asarray(ORDEREVALUATE)
+            OBJPOSVALUE  = np.asarray(OBJPOSVALUE)
             plt.figure(figsize=(4,4),dpi=150)
             plt.scatter(
-                ORDER[2:-2],
-                OBJPOS[2:-2], ## only use the central orders for definition
+                ORDEREVALUATE,
+                OBJPOSVALUE, ## only use the central orders for definition
+                color='gray'
+            )
+            plt.scatter(
+                ORDER,
+                OBJPOS, ## only use the central orders for definition
                 color='black'
             )
+
             plt.xlabel("Order")
             plt.ylabel("OBJPOS")
             plt.title("order v/s OBJPOS")
@@ -251,7 +270,10 @@ class mageRedux:
             print(f"Slope = {slope:.4f}")
             print(f"Intercept = {intercept:.4f}")
 
+
+    
             # Plot data and fit
+            x = ORDEREVALUATE
             plt.plot(
                 x,
                 linear(x, result.params['m'].value, result.params['b'].value ),
@@ -276,6 +298,7 @@ class mageRedux:
             plt.show()
 
             best_fit_offsets = linear(x, result.params['m'].value, result.params['b'].value )
+            print([round(best_fit_offsets[i]) for i in range(len(best_fit_offsets))])
             return best_fit_offsets
 
     def dataloaderOrder(self,filename,order):
@@ -342,9 +365,10 @@ class mageRedux:
                        standardstar=False, 
                        fluxcalibrate=False, 
                        clip_threshold=0.4, 
-                       crr_spatialprofile=True, 
+                       crr_spatialprofile=False, 
                        subtract_bias=False,
                        objpos = [],
+                       checkobjpos = False,
                        scaleError = 1, 
                        orders_for_profile = [5,6,7,8,9,10],
                        boxcar=True, 
@@ -355,12 +379,18 @@ class mageRedux:
         objid = self.objid
 
         trace2D_DB = {}
-        if(len(objpos)==0):
-            bestfit_objpos = self.objPosDefinition(stdstar=standardstar)
+        if(checkobjpos):
+            if(len(objpos)==0):
+                bestfit_objpos = self.objPosDefinition(stdstar=standardstar, orders_for_profile=orders_for_profile)
+            return 0
 
         else:
-            print("Using user defined objpos")
-            bestfit_objpos = objpos
+            if(len(objpos)==0):
+                bestfit_objpos = self.objPosDefinition(stdstar=standardstar, orders_for_profile=orders_for_profile)
+
+            else:
+                print("Using user defined objpos")
+                bestfit_objpos = objpos
         ## Define the trace ##
         for order,file in enumerate(sorted(self.files)):
             data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
