@@ -26,7 +26,8 @@ class mageRedux:
                  stdstar,
                  folder ='',
                  extractWindow=[], 
-                 combineMode=False
+                 dryrun = False
+
         ):
         
         #Init  standard star #
@@ -79,6 +80,7 @@ class mageRedux:
         }   
         self.stdstar = stdstar
         self.stdstarSpec = ascii.read(self.stdstarDictHighRes[stdstar.upper()]['specFile'], names=["wave", "magAB", "bins"])
+        self.dryrun = dryrun
 
         wave =  self.stdstarSpec["wave"] * u.AA 
         flux =  self.stdstarSpec['magAB']* u.ABmag
@@ -103,10 +105,15 @@ class mageRedux:
         plt.ylabel(f"Flux ({flux.unit})")
         plt.title(stdstar)
 
-        if(combineMode):
+        if(self.dryrun):
             self.objid = objid
             self.folder = folder
 
+            self.files = glob.glob(self.folder + "*-0*sum.fits")
+            self.extractWindowMin = 15
+            self.extractWindowMax = 15
+
+            self.extractAndPlot()
         else:
             self.objid = objid
             self.folder = folder
@@ -372,7 +379,7 @@ class mageRedux:
                        scaleError = 1, 
                        orders_for_profile = [5,6,7,8,9,10],
                        boxcar=True, 
-                       debug=False
+                       debug=False,
         ):
     
         extracted_spectra = {}
@@ -486,37 +493,47 @@ class mageRedux:
     
         plt.figure(figsize=(6,6))
         profile_collapsed = []
+        slitPositions = []
         for order,file in enumerate(sorted(self.files)):
             if(order in orders_for_profile):
                 data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
+
+                objposOrder = bestfit_objpos[order]
 
                 trace2D = trace2D_DB[order]
                 spatial_profile = np.zeros((self.extractWindowMax+ self.extractWindowMin + 1 ,data.shape[1]))*np.nan
 
                 ## Only choose the central region for defining the trace 
                 for idx in range(data.shape[1]):
-                    if((idx>700) & (idx<1500)):
+                    if((idx>300) & (idx<data.shape[1]-300)):
                         foo = trace2D[:,idx] * data[:,idx]
-                        mask = (foo>0)
+                        mask = (trace2D[:,idx] >0)
 
                         foo_trace = foo[mask]
                         try:
                             spatial_profile[:,idx] = foo_trace
                         except ValueError as e:
                             pass ## Not all pixels will have same shape due to rounding errors from fitting the profile. This is fine as long as there are enough pixels which there should be 
-
+            
                 profile_collapse = np.nansum(np.asarray(spatial_profile),axis=1)
                 profile_collapse /= np.nanmax(profile_collapse,axis=0)
                 profile_collapsed.append(profile_collapse)
 
+                slitPosition = np.asarray(list(range(len(profile_collapse)))) 
+                slitPositions.append(slitPosition)
                 plt.plot(
+                    slitPosition,
                     profile_collapse,
                     drawstyle='steps-mid',
                     lw=2,
                     label=order
                 )
         obj_spatial_profile = np.nanmean(np.asarray(profile_collapsed), axis=0)
+        obj_spatial_profile_smooth = gaussian_filter(obj_spatial_profile, sigma=0.5)
+
+        slitPosition_mean = np.nanmean(np.asarray(slitPositions), axis=0)
         plt.plot(
+            slitPosition_mean,
             obj_spatial_profile,
             color='black',
             drawstyle='steps-mid',
@@ -524,17 +541,21 @@ class mageRedux:
             label='final profile'
         )
 
-        obj_spatial_profile = obj_spatial_profile - np.nanmin(obj_spatial_profile)
-        obj_spatial_profile[obj_spatial_profile<0] = np.nan
+        obj_spatial_profile = obj_spatial_profile - np.nanmin(obj_spatial_profile_smooth)
+        obj_spatial_profile_smooth =  obj_spatial_profile_smooth - np.nanmin(obj_spatial_profile_smooth)
+
+        obj_spatial_profile[obj_spatial_profile<0] = 0
         # obj_spatial_profile /= np.nanmax(obj_spatial_profile) ## renormalize
         lowerlimit = np.nanmax(obj_spatial_profile)*0.1
-  
+
+        obj_spatial_profile_save = obj_spatial_profile.copy()
         if(boxcar):
-            obj_spatial_profile[(obj_spatial_profile > lowerlimit)] = 1
+            obj_spatial_profile[(obj_spatial_profile_smooth > lowerlimit)] = 1
             obj_spatial_profile[obj_spatial_profile<1] = 0 
 
 
         plt.plot(
+            slitPosition_mean,
             obj_spatial_profile,
             color='cyan',
             drawstyle='steps-mid',
@@ -545,6 +566,68 @@ class mageRedux:
         plt.legend()
         plt.tight_layout()
         plt.show()
+
+
+        plt.figure(figsize=(15,15))
+        for order,file in enumerate(sorted(self.files)):
+            plt.subplot(4,4,order+1)
+            data,error,wave0,hdr0 = self.dataloaderOrder(file,order)
+
+            objposOrder = bestfit_objpos[order]
+
+            trace2D = trace2D_DB[order]
+            spatial_profile = np.zeros((self.extractWindowMax+ self.extractWindowMin + 1 ,data.shape[1]))*np.nan
+
+            ## Only choose the central region for defining the trace 
+            for idx in range(data.shape[1]):
+                if((idx>300) & (idx<data.shape[1]-300)):
+                    foo = trace2D[:,idx] * data[:,idx]
+                    mask = (trace2D[:,idx] >0)
+
+                    foo_trace = foo[mask]
+                    try:
+                        spatial_profile[:,idx] = foo_trace
+                    except ValueError as e:
+                        pass ## Not all pixels will have same shape due to rounding errors from fitting the profile. This is fine as long as there are enough pixels which there should be 
+
+            profile_collapse = np.nansum(np.asarray(spatial_profile),axis=1)
+            profile_collapse /= np.nanmax(profile_collapse,axis=0)
+
+            slitPosition = np.asarray(list(range(len(profile_collapse)))) 
+
+           
+            plt.plot(
+                slitPosition,
+                profile_collapse,
+                drawstyle='steps-mid',
+                color='orange',
+                lw=3,
+                label=order
+            )
+            plt.plot(
+                slitPosition_mean,
+                obj_spatial_profile_save,
+                color='black',
+                drawstyle='steps-mid',
+                lw=3,
+                label='final profile'
+            )
+
+            plt.plot(
+                slitPosition_mean,
+                obj_spatial_profile,
+                color='cyan',
+                drawstyle='steps-mid',
+                lw=3,
+                label='final profile corrected'
+                    )
+            plt.title("Order-" + str(order))
+        plt.suptitle("Spatial profile of trace")
+        plt.tight_layout()
+        plt.show()
+
+        if(self.dryrun):
+            return 0
 
         #####################################################
         ### Step-3: Optimal or boxcar extraction of trace ###
