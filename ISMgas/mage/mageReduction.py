@@ -667,7 +667,6 @@ class mageRedux:
                         np.sum(y_interp_roll[i*scale_factor:(i+1)*scale_factor]) / scale_factor
                         for i in range(len(x))
                     ])
-                    # print(len(y_interp_back), np.shape(trace2D), round(offsets_fit[idx]) - self.extractWindowMin, round(offsets_fit[idx]) + self.extractWindowMax+1,idx)
                     trace2D[
                         round(offsets_fit[idx]) - self.extractWindowMin: 
                         round(offsets_fit[idx]) + self.extractWindowMax+1,
