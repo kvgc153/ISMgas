@@ -26,15 +26,15 @@ class mageRedux:
                  stdstar,
                  folder ='',
                  extractWindow=[], 
-                 combineMode=False
         ):
-        
-        #Init  standard star #
-        # self.stdstarDict= {
-        #     'ltt3864' : {'specFile': "standards/fltt3864.dat"} ## Insert others
-        # }   
-        # self.stdstar = stdstar
-        # self.stdstarSpec = ascii.read(self.stdstarDict[self.stdstar]['specFile'], names=["wave", "FLAM16", "flux", "bins"])
+        """Init
+
+        Args:
+            objid (string): Object ID
+            stdstar (string): Name of standard star to use
+            folder (str, optional): Folder which contains CarPy reduced files. Defaults to ''.
+            extractWindow (dict, optional): Window to use for object extraction. Defaults to [].
+        """
 
 
         self.stdstarDictHighRes= {
@@ -103,17 +103,13 @@ class mageRedux:
         plt.ylabel(f"Flux ({flux.unit})")
         plt.title(stdstar)
 
-        if(combineMode):
-            self.objid = objid
-            self.folder = folder
+      
+        self.objid = objid
+        self.folder = folder
 
-        else:
-            self.objid = objid
-            self.folder = folder
-
-            self.files = glob.glob(self.folder + "*-0*sum.fits")
-            self.extractWindowMin = extractWindow['min']
-            self.extractWindowMax = extractWindow['max']
+        self.files = glob.glob(self.folder + "*-0*sum.fits")
+        self.extractWindowMin = extractWindow['min']
+        self.extractWindowMax = extractWindow['max']
 
     def maskBadRegions(self,order,data,error,wave0):
         if(order==14):
@@ -302,6 +298,15 @@ class mageRedux:
             return best_fit_offsets
 
     def dataloaderOrder(self,filename,order):
+        """Dataloader function that is called to read in the spectra
+
+        Args:
+            filename (string): Filename
+            order (int): Echelle order number assigned by ISMgas 
+
+        Returns:
+            data,error,wavelength,header: 2D spectra, 2D error, wavelength, header of file
+        """
         hdr0 = fits.getheader(filename)
         data = fits.getdata(filename)
         error = fits.getdata(filename.replace("sum.fits", "sumsig.fits"))
@@ -312,13 +317,19 @@ class mageRedux:
         return data,error,wave0,hdr0
 
     def fitCubicPoly(self, idxs, offsets, n_iterations=1, known_coeffs=None):
-        """
-        Fit a cubic polynomial.
-
+        """Fit a cubic polynomial.
         If known_coeffs are provided, keep the cubic coefficients fixed
         and fit only the constant offset.
-        """
 
+        Args:
+            idxs (_type_): _description_
+            offsets (_type_): _description_
+            n_iterations (int, optional): _description_. Defaults to 1.
+            known_coeffs (_type_, optional): _description_. Defaults to None.
+
+        Returns:
+            _type_: _description_
+        """
         idxs = np.asarray(idxs)
         offsets = np.asarray(offsets)
 
@@ -374,6 +385,25 @@ class mageRedux:
                        boxcar=True, 
                        debug=False
         ):
+        """Extracts the trace from the target
+
+        Args:
+            plotting (bool, optional): _description_. Defaults to True.
+            standardstar (bool, optional): _description_. Defaults to False.
+            fluxcalibrate (bool, optional): _description_. Defaults to False.
+            clip_threshold (float, optional): _description_. Defaults to 0.4.
+            crr_spatialprofile (bool, optional): _description_. Defaults to False.
+            subtract_bias (bool, optional): _description_. Defaults to False.
+            objpos (list, optional): _description_. Defaults to [].
+            checkobjpos (bool, optional): _description_. Defaults to False.
+            scaleError (int, optional): _description_. Defaults to 1.
+            orders_for_profile (list, optional): _description_. Defaults to [5,6,7,8,9,10].
+            boxcar (bool, optional): _description_. Defaults to True.
+            debug (bool, optional): _description_. Defaults to False.
+
+        Returns:
+            _type_: _description_
+        """
     
         extracted_spectra = {}
         objid = self.objid
@@ -818,9 +848,12 @@ class mageRedux:
         save_as_pickle(extracted_spectra, objid + "_extracted.pkl")
     
     def correctSensitivity(self,plotting=True, faintTarget=False):
-        """
-        Given a object extracted and a standard star extracted pickle files, 
+        """Given a object extracted and a standard star extracted pickle files, 
         flux calibrate the data.
+
+        Args:
+            plotting (bool, optional): _description_. Defaults to True.
+            faintTarget (bool, optional): _description_. Defaults to False.
         """
         object_spec = load_pickle(self.objid + "_extracted.pkl")
         standard_spec = load_pickle(self.stdstar + "_extracted.pkl")
@@ -946,8 +979,18 @@ class mageRedux:
                             wave_grid=None,
                             min_weight=0,
                             combine_method='weighted'):
-        """
-        This code block is inspired from IFAF's scombine
+        """This code block is inspired from IFAF's scombine
+
+        Args:
+            wave_grid (_type_, optional): _description_. Defaults to None.
+            min_weight (int, optional): _description_. Defaults to 0.
+            combine_method (str, optional): _description_. Defaults to 'weighted'.
+
+        Raises:
+            ValueError: _description_
+
+        Returns:
+            _type_: _description_
         """
         orders = load_pickle(self.objid + "_extracted_sc.pkl")
 
