@@ -21,8 +21,7 @@ combined =  obj.combine_echelle_orders() ## OPTIONAL:  Combines the echelles ord
 ```
 
 
-### CarPy instructions (for lensed galaxies)
-
+### Step-1 : CarPy instructions (for lensed galaxies)
 ```shell
 magedb -d MagE_may192026/
 
@@ -43,6 +42,52 @@ make >& slit.log
 # Now move on reducing your targets 
 cd ltt3864/
 make >& ltt3865.log
-
-
 ```
+
+### Step-2: Extract the standard star
+
+First run the  reduction on the standard star to get the inverse senstivity curve. 
+
+```python
+
+folder = '../ltt3864/'
+objid  = "ltt3864"
+
+obj = mageRedux(
+    objid = objid,
+    folder = folder,
+    extractWindow = {'min': 10, 'max':10},
+    stdstar='ltt3864'
+)
+obj.extractAndPlot(
+    standardstar=True, 
+    fluxcalibrate=True, 
+    crr_spatialprofile=True
+)
+
+obj.correctSensitivity()
+combined =  obj.combine_echelle_orders()
+```
+
+### Step-3: Extract the object
+
+```python
+folder = '../agel232128_pa1/'
+objid  = "agel232128_pa1"
+
+
+obj = mageRedux(
+    objid = objid,
+    folder = folder,
+    extractWindow = {'min': 5, 'max':5},
+    stdstar='ltt3864'
+)
+
+obj.extractAndPlot(
+    orders_for_profile=[2,3,4,5,6,7,8,9,10,11,12,13],
+    crr_spatialprofile=True
+)
+obj.correctSensitivity(faintTarget=True) ## Set to False for faint targets
+```
+
+
