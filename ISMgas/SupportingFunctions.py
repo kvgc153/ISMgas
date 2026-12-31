@@ -1287,3 +1287,48 @@ def computeSeeing_decals(images_DECALS, photometry_DECALS):
         seeing.append(2.355* photometry_DECALS[band]['pixel_scale']*results['stddev_x'])
 
     return(seeing)
+
+
+def behroozi_raw(z, Mhalo):
+    """
+    Stellar mass-halo mass relation from Behroozi +2013.
+
+    Provided by Matthieu Schaller.
+    
+    This code block is taken from -- https://velociraptor-python.readthedocs.io/en/latest/_modules/velociraptor/fitting_formulae/smhmr.html#behroozi_2019_raw
+    """
+    aexp = 1.0 / (1.0 + z)
+    nu = np.exp(-4.0 * aexp ** 2)
+    mh = Mhalo
+    m1_0 = 11.514
+    m1_a = -1.793
+    m1_z = -0.251
+    m1 = 10.0 ** (m1_0 + nu * (m1_a * (aexp - 1.0) + m1_z * z))
+    eps0 = -1.777
+    eps_a = -0.006
+    eps_z = 0.000
+    eps_a2 = -0.119
+    eps = 10.0 ** (
+        eps0 + nu * (eps_a * (aexp - 1.0) + eps_z * z) + eps_a2 * (aexp - 1.0)
+    )
+    alpha_0 = -1.412
+    alpha_a = 0.731
+    alpha = alpha_0 + nu * (alpha_a * (aexp - 1.0))
+    delta_0 = 3.508
+    delta_a = 2.608
+    delta_z = -0.043
+    delta = delta_0 + nu * (delta_a * (aexp - 1.0) + delta_z * z)
+    gamma_0 = 0.316
+    gamma_a = 1.319
+    gamma_z = 0.279
+    gamma = gamma_0 + nu * (gamma_a * (aexp - 1.0) + gamma_z * z)
+    x = np.log10(mh / m1)
+    f = -1.0 * np.log10(10.0 ** (alpha * x) + 1.0) + delta * (
+        np.log10(1.0 + np.exp(x))
+    ) ** gamma / (1.0 + np.exp(10.0 ** (-1.0 * x)))
+    x0 = 0.0
+    f0 = -1.0 * np.log10(10.0 ** (alpha * x0) + 1.0) + delta * (
+        np.log10(1.0 + np.exp(x0))
+    ) ** gamma / (1.0 + np.exp(10.0 ** (-1.0 * x0)))
+    logmstar = np.log10(eps * m1) + f - f0
+    return 10.0 ** logmstar

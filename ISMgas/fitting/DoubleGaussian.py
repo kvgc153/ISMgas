@@ -516,7 +516,7 @@ class DoubleGaussian:
                 yerr = yErrChosen
             )
 
-        for seeds in np.arange(seedsInit,seedsInit+nseeds,1):
+        for seeds in np.arange(seedsInit,seedsInit+nseeds*10,1):
             
             dd = DoubleGaussian(
                 x    = xChosen,
@@ -547,6 +547,9 @@ class DoubleGaussian:
                         color = 'purple',
                         alpha = 0.5
                     )
+                    
+            if(len(fitResults)==nseeds):
+                break
                     
         print(f"Number of fits requested: {nseeds}, Number of fits successful: {len(fitResults)}")
 
